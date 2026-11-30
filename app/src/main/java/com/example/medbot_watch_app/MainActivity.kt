@@ -43,6 +43,11 @@ class MainActivity : ComponentActivity() {
     )
 
     private lateinit var status: TextView
+    private lateinit var stepsSummary: TextView
+    private lateinit var heartRateSummary: TextView
+    private lateinit var oxygenSummary: TextView
+    private lateinit var temperatureSummary: TextView
+    private lateinit var bodyFatSummary: TextView
     private var healthConnectClient: HealthConnectClient? = null
 
     private val permissionLauncher = registerForActivityResult(
@@ -60,10 +65,17 @@ class MainActivity : ComponentActivity() {
 
         status = TextView(this).apply {
             text = "Ready"
+            textSize = 16f
         }
 
+        stepsSummary = createSummaryView("Steps: —")
+        heartRateSummary = createSummaryView("Heart rate: —")
+        oxygenSummary = createSummaryView("Blood oxygen: —")
+        temperatureSummary = createSummaryView("Skin temperature: —")
+        bodyFatSummary = createSummaryView("Body fat: —")
+
         val button = Button(this).apply {
-            text = "Sync steps to Pi"
+            text = "Sync health data"
             setOnClickListener {
                 requestPermissionOrSync()
             }
@@ -72,8 +84,14 @@ class MainActivity : ComponentActivity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
+
             addView(status)
             addView(button)
+            addView(stepsSummary)
+            addView(heartRateSummary)
+            addView(oxygenSummary)
+            addView(temperatureSummary)
+            addView(bodyFatSummary)
         }
 
         setContentView(layout)
@@ -84,7 +102,11 @@ class MainActivity : ComponentActivity() {
             status.text = "Health Connect is not available on this device."
         }
     }
-
+    private fun createSummaryView(initialText: String): TextView =
+        TextView(this).apply {
+            text = initialText
+            textSize = 18f
+        }
     private fun requestPermissionOrSync() {
         val client = healthConnectClient ?: run {
             status.text = "Health Connect unavailable. Use a supported Android device."
@@ -143,6 +165,28 @@ class MainActivity : ComponentActivity() {
                     readAllRecords(client, SkinTemperatureRecord::class, start, now)
                 val bodyFatReadings =
                     readAllRecords(client, BodyFatRecord::class, start, now)
+                val totalSteps = steps.sumOf { it.count }
+
+                val latestHeartRate = heartRates
+                    .flatMap { it.samples }
+                    .maxByOrNull { it.time }
+                    ?.beatsPerMinute
+
+                val latestOxygen = oxygenReadings
+                    .maxByOrNull { it.time }
+                    ?.percentage
+                    ?.value
+
+                val latestTemperature = skinTemperatures
+                    .flatMap { record -> record.deltas }
+                    .maxByOrNull { it.time }
+                    ?.delta
+                    ?.inCelsius
+
+                val latestBodyFat = bodyFatReadings
+                    .maxByOrNull { it.time }
+                    ?.percentage
+                    ?.value
 
                 val payload = JSONObject().apply {
                     put("from", start.toString())
@@ -244,10 +288,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                stepsSummary.text = "Steps: $totalSteps"
+
+                heartRateSummary.text = if (latestHeartRate != null) {
+                    "Heart rate: ${latestHeartRate.toInt()} bpm"
+                } else {
+                    "Heart rate: No data"
+                }
+
+                oxygenSummary.text = if (latestOxygen != null) {
+                    "Blood oxygen: ${"%.1f".format(latestOxygen * 100)}%"
+                } else {
+                    "Blood oxygen: No data"
+                }
+
+                temperatureSummary.text = if (latestTemperature != null) {
+                    "Skin temperature: ${"%.1f".format(latestTemperature)}°C"
+                } else {
+                    "Skin temperature: No data"
+                }
+
+                bodyFatSummary.text = if (latestBodyFat != null) {
+                    "Body fat: ${"%.1f".format(latestBodyFat * 100)}%"
+                } else {
+                    "Body fat: No data"
+                }
+
                 status.text =
-                    "Sent ${steps.size} step records, ${heartRates.size} heart-rate records, " +
-                            "${oxygenReadings.size} oxygen records, ${skinTemperatures.size} skin-temperature " +
-                            "records, and ${bodyFatReadings.size} body-fat records."
+                    "Sent ${steps.size} step records, " +
+                            "${heartRates.size} heart-rate records, " +
+                            "${oxygenReadings.size} oxygen records, " +
+                            "${skinTemperatures.size} skin-temperature records, " +
+                            "and ${bodyFatReadings.size} body-fat records."
             } catch (e: Exception) {
                 status.text = "Sync failed: ${e.message}"
             }
